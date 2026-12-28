@@ -1,0 +1,60 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecos-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Unity 6.3 - Android ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source archive upload
+        run: test -s ecos-de-santa-bruma-source.tar.gz
+      - name: Extract Unity project
+        run: tar -xzf ecos-de-santa-bruma-source.tar.gz
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: PSX_Survival_Horror_3D/Library
+          key: Library-Android-${{ hashFiles('PSX_Survival_Horror_3D/Assets/**', 'PSX_Survival_Horror_3D/Packages/**', 'PSX_Survival_Horror_3D/ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+      - name: Generate scenes, audit, and build APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: PSX_Survival_Horror_3D
+          targetPlatform: Android
+          unityVersion: auto
+          androidExportType: androidPackage
+          buildMethod: PSXProjectBuilder.BuildAndroidApkCI
+      - name: Verify APK output
+        run: |
+          test -s PSX_Survival_Horror_3D/Builds/Android/EcosDeSantaBruma.apk
+          sha256sum PSX_Survival_Horror_3D/Builds/Android/EcosDeSantaBruma.apk | tee PSX_Survival_Horror_3D/Builds/Android/EcosDeSantaBruma.apk.sha256
+      - name: Upload APK and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: EcosDeSantaBruma-Android-${{ github.run_number }}
+          path: |
+            PSX_Survival_Horror_3D/Builds/Android/EcosDeSantaBruma.apk
+            PSX_Survival_Horror_3D/Builds/Android/EcosDeSantaBruma.apk.sha256
+            PSX_Survival_Horror_3D/Builds/Android/BUILD_INFO.txt
+            PSX_Survival_Horror_3D/RELATORIO_AUDITORIA_UNITY.md
+          if-no-files-found: error
+          retention-days: 30

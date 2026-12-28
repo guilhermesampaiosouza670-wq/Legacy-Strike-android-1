@@ -1,0 +1,72 @@
+name: Inspect source for engine migration
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract existing Unity source
+        run: |
+          test -s ecos-de-santa-bruma-source.tar.gz
+          mkdir -p inspect
+          tar -xzf ecos-de-santa-bruma-source.tar.gz
+
+      - name: Build migration inventory
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zipfile
+          root = Path("PSX_Survival_Horror_3D")
+          if not root.is_dir():
+              raise SystemExit("Expected PSX_Survival_Horror_3D folder was not found")
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          counts = {}
+          for p in files:
+              counts[p.suffix.lower() or "[no extension]"] = counts.get(p.suffix.lower() or "[no extension]", 0) + 1
+          lines = [
+              "ECOS DE SANTA BRUMA - SOURCE MIGRATION INVENTORY",
+              f"Root: {root}",
+              f"Total files: {len(files)}",
+              "",
+              "FILE COUNTS BY EXTENSION:",
+          ]
+          lines += [f"{k}: {v}" for k, v in sorted(counts.items())]
+          lines += ["", "ALL FILES:"]
+          lines += [str(p.relative_to(root)) for p in files]
+          lines += ["", "UNITY PROJECT SETTINGS / PACKAGES:"]
+          for rel in ["ProjectSettings/ProjectVersion.txt", "Packages/manifest.json", "README.md"]:
+              p = root / rel
+              if p.exists() and p.is_file():
+                  lines += ["", f"--- {rel} ---", p.read_text(errors="replace")[:12000]]
+          lines += ["", "C# SCRIPT INDEX:"]
+          for p in sorted(root.rglob("*.cs")):
+              text = p.read_text(errors="replace")
+              classes = re.findall(r"\b(?:class|struct|enum|interface)\s+(\w+)", text)
+              uses = sorted(set(re.findall(r"\b(?:using\s+)?(UnityEngine(?:\.\w+)*)", text)))
+              lines.append(f"{p.relative_to(root)} | classes={','.join(classes[:8])} | UnityRefs={','.join(uses[:8])}")
+          Path("inspect/source-inspection.txt").write_text("\n".join(lines), encoding="utf-8")
+          with zipfile.ZipFile("inspect/Unity-Source-For-Port.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for p in files:
+                  z.write(p, p.relative_to(root.parent))
+          print("\n".join(lines[:100]))
+          print(f"\nCreated project source archive containing {len(files)} files.")
+          PY
+
+      - name: Upload source inventory and project
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-inspection-and-project
+          path: inspect/
+          if-no-files-found: error
+          retention-days: 5

@@ -277,6 +277,7 @@ func _show_main_menu() -> void:
 	game_mode = "menu"
 	player = null
 	enemy = null
+	_build_menu_world()
 	_clear_ui()
 	var size := get_viewport().get_visible_rect().size
 	var panel := _make_panel(ui_root, Vector2(size.x * 0.5 - 230, size.y * 0.5 - 245), Vector2(460, 490))
@@ -527,10 +528,9 @@ func _spawn_chapter_interactables(index: int) -> void:
 	var station_labels := ["Painel esquerdo","Painel direito","Terminal central"]
 	var supply_color := _make_material(Color(0.75,0.69,0.42))
 	var station_color := _make_material(Color(0.27,0.48,0.43))
-	for i in range(3):
+	for i in range(puzzle_count, 3):
 		_create_interactable("Supply_" + str(i), supply_positions[i], item_name, "pickup", {"item_id":item_id,"display_name":item_name}, "sphere", supply_color)
-		if i >= puzzle_count:
-			_create_interactable("Puzzle_" + str(i), station_positions[i], station_labels[i], "station", {"item_id":item_id}, "box", station_color)
+		_create_interactable("Puzzle_" + str(i), station_positions[i], station_labels[i], "station", {"item_id":item_id}, "box", station_color)
 	_create_interactable("ExitDoor", Vector3(0,1.2,24.5), "Porta de saída", "door", {}, "box", _make_material(Color(0.35,0.23,0.14)))
 	_create_interactable("StoryDocument", Vector3(8,0.7,-5), "Documento importante", "document", {"title":"Registro " + chapter["id"],"body":DOCUMENTS[index]}, "box", _make_material(Color(0.72,0.68,0.52)))
 	_create_interactable("ChapterNPC", Vector3(7,0.1,6), NPC_NAMES[index], "npc", {"dialogue":NPC_LINES[index]}, "box", _make_material(Color(0.25,0.34,0.38)))

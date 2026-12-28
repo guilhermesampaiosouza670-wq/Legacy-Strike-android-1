@@ -334,7 +334,7 @@ func _build_chapter() -> void:
 	puzzle_count = clampi(puzzle_count, 0, 3)
 	_clear_world()
 	_clear_ui()
-	var chapter := CHAPTERS[chapter_index]
+	var chapter: Dictionary = CHAPTERS[chapter_index]
 	var tint: Color = CHAPTER_TINTS[chapter_index]
 	var fog := Color(0.035,0.045,0.05)
 	if chapter_index == 2:
@@ -633,11 +633,11 @@ func _update_enemy(delta: float) -> void:
 	var distance := enemy.global_position.distance_to(player.global_position)
 	var to_player := (player.global_position - enemy.global_position).normalized()
 	var forward := -enemy.global_basis.z
-	var view_distance := [9.5,12.0,10.0,13.5,9.0,14.0,15.0][chapter_index]
+	var view_distance: float = [9.5,12.0,10.0,13.5,9.0,14.0,15.0][chapter_index]
 	var archetype := "listener" if chapter_index in [0,2,4] else ("hunter" if chapter_index in [3,6] else "watcher")
 	if archetype == "watcher": view_distance *= 1.18
 	if archetype == "hunter": view_distance *= 1.08
-	var sees := distance < view_distance and forward.dot(to_player) > (0.2 if archetype == "hunter" else 0.42)
+	var sees: bool = distance < view_distance and forward.dot(to_player) > (0.2 if archetype == "hunter" else 0.42)
 	if is_running and distance < view_distance * 1.45:
 		sees = true
 	if sees:

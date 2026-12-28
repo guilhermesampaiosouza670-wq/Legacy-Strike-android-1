@@ -1,0 +1,142 @@
+name: Build Godot Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "GodotPort/**"
+      - "ecos-de-santa-bruma-source.tar.gz"
+      - ".github/workflows/godot-android-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Godot 4.8 - Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Extract preserved Unity source archive
+        run: |
+          test -s ecos-de-santa-bruma-source.tar.gz
+          tar -xzf ecos-de-santa-bruma-source.tar.gz
+          test -d PSX_Survival_Horror_3D/Assets
+
+      - name: Stage original PSX assets into Godot port
+        run: |
+          mkdir -p GodotPort/Assets/Models GodotPort/Assets/Textures GodotPort/Assets/Audio GodotPort/Assets/Data
+          cp -a PSX_Survival_Horror_3D/Assets/Art/Models/PSX/. GodotPort/Assets/Models/
+          cp -a PSX_Survival_Horror_3D/Assets/Art/Textures/PSX/. GodotPort/Assets/Textures/
+          cp -a PSX_Survival_Horror_3D/Assets/Resources/Audio/. GodotPort/Assets/Audio/
+          cp -a PSX_Survival_Horror_3D/Assets/Data/. GodotPort/Assets/Data/
+          echo "OBJ models: $(find GodotPort/Assets/Models -iname '*.obj' | wc -l)"
+          echo "PNG textures: $(find GodotPort/Assets/Textures -iname '*.png' | wc -l)"
+          echo "WAV audio: $(find GodotPort/Assets/Audio -iname '*.wav' | wc -l)"
+          test "$(find GodotPort/Assets/Models -iname '*.obj' | wc -l)" -ge 20
+          test "$(find GodotPort/Assets/Textures -iname '*.png' | wc -l)" -ge 8
+          test "$(find GodotPort/Assets/Audio -iname '*.wav' | wc -l)" -ge 8
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install             "platform-tools"             "platforms;android-36"             "build-tools;36.1.0"             "cmdline-tools;latest"             "ndk;29.0.14206865"             "cmake;3.22.1"
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}" >> "$GITHUB_ENV"
+
+      - name: Cache Godot 4.8 export templates
+        id: godot-template-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-export-templates-4.8-stable-android-v1
+
+      - name: Install Godot 4.8 editor and Android export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot-editor"
+          curl -fL --retry 3 --retry-delay 2             "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"             -o "$RUNNER_TEMP/godot-editor.zip"
+          unzip -q "$RUNNER_TEMP/godot-editor.zip" -d "$RUNNER_TEMP/godot-editor"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot-editor" -maxdepth 2 -type f -name 'Godot_v4.8-stable_linux.x86_64' | head -n 1)"
+          test -n "$GODOT_BIN"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          if [ ! -f "$HOME/.local/share/godot/export_templates/4.8.stable/android_debug.apk" ] || [ ! -f "$HOME/.local/share/godot/export_templates/4.8.stable/android_release.apk" ]; then
+            curl -fL --retry 3 --retry-delay 3               "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"               -o "$RUNNER_TEMP/godot-templates.tpz"
+            mkdir -p "$RUNNER_TEMP/godot-templates"
+            unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
+            TARGET="$HOME/.local/share/godot/export_templates/4.8.stable"
+            mkdir -p "$TARGET"
+            if [ -d "$RUNNER_TEMP/godot-templates/templates" ]; then
+              cp -a "$RUNNER_TEMP/godot-templates/templates/." "$TARGET/"
+            else
+              cp -a "$RUNNER_TEMP/godot-templates/." "$TARGET/"
+            fi
+            printf '4.8.stable' > "$TARGET/version.txt"
+          fi
+          test -f "$HOME/.local/share/godot/export_templates/4.8.stable/android_debug.apk"
+          test -f "$HOME/.local/share/godot/export_templates/4.8.stable/android_release.apk"
+
+      - name: Configure Godot Android SDK paths
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          EOF
+
+      - name: Import and validate Godot project
+        shell: bash
+        run: |
+          set -o pipefail
+          "$GODOT_BIN" --headless --editor --path GodotPort --quit 2>&1 | tee godot-import.log
+
+      - name: Export Android ARM64 debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p Builds/Android
+          "$GODOT_BIN" --headless --path GodotPort             --export-debug "Android ARM64 - Teste"             "$GITHUB_WORKSPACE/Builds/Android/EcosDeSantaBruma-Godot-ARM64.apk"             2>&1 | tee godot-export.log
+          test -s Builds/Android/EcosDeSantaBruma-Godot-ARM64.apk
+          file Builds/Android/EcosDeSantaBruma-Godot-ARM64.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ecos-de-Santa-Bruma-Godot-Android-ARM64
+          path: Builds/Android/EcosDeSantaBruma-Godot-ARM64.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Godot build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-build-logs
+          path: |
+            godot-import.log
+            godot-export.log
+          if-no-files-found: ignore
+          retention-days: 7

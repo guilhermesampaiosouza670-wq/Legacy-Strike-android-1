@@ -4,12 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags:
+      - 'v*'
     paths:
       - 'ecos-de-santa-bruma-source.tar.gz'
       - '.github/workflows/android-build.yml'
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read
@@ -25,7 +24,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Check source archive upload
+      - name: Check source archive
         run: test -s ecos-de-santa-bruma-source.tar.gz
       - name: Extract Unity project
         run: tar -xzf ecos-de-santa-bruma-source.tar.gz

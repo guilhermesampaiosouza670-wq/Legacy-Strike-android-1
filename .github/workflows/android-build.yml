@@ -3,6 +3,11 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    paths:
+      - 'ecos-de-santa-bruma-source.tar.gz'
+      - '.github/workflows/android-build.yml'
+  push:
     tags:
       - 'v*'
 
@@ -40,7 +45,7 @@ jobs:
         with:
           projectPath: PSX_Survival_Horror_3D
           targetPlatform: Android
-          unityVersion: auto
+          unityVersion: 6000.3.0f1
           androidExportType: androidPackage
           buildMethod: PSXProjectBuilder.BuildAndroidApkCI
       - name: Verify APK output
